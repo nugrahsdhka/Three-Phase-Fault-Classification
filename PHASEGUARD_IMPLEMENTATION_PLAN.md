@@ -3,7 +3,8 @@
 **Intelligent Three-Phase Electrical Fault Detection and Classification System**
 
 - Repository dasar: https://github.com/nugrahsdhka/Three-Phase-Fault-Classification (commit `53062ec`)
-- Status dokumen: tahap perencanaan. Belum ada kode aplikasi.
+- Status dokumen: fondasi (Tahap 1) sudah dibuat; status terkini di `PHASEGUARD_PROGRESS.md`.
+- Bagian 1 menggambarkan repository asli sebelum PhaseGuard ditambahkan.
 - Semua bagian arsitektur, database, dan API di bawah adalah **usulan**, belum ada di repository.
 
 ---
@@ -208,12 +209,14 @@ Versi dipatok saat Tahap 1 (lockfile).
 │   ├── alembic/versions/
 │   ├── app/
 │   │   ├── main.py
-│   │   ├── core/          # settings, security, logging, errors
-│   │   ├── api/v1/        # auth, predictions, models, dataset, dashboard, settings, exports
+│   │   ├── core/          # settings, logging, errors, middleware
+│   │   ├── api/v1/        # health; nanti auth, predictions, models, dataset, ...
 │   │   ├── schemas/       # Pydantic
-│   │   ├── db/            # engine, session, models/
-│   │   ├── services/      # auth, prediction, history, registry, dataset, dashboard, export
-│   │   └── ml/
+│   │   ├── database/      # Base, engine, session
+│   │   ├── models/        # model ORM
+│   │   ├── authentication/  # Tahap 2
+│   │   ├── services/
+│   │   └── ml/            # Tahap 3
 │   │       ├── legacy.py     # satu-satunya pintu import dari model/
 │   │       ├── inference.py  # load artefak, predict, neighbors
 │   │       ├── training.py   # wrapper training
@@ -223,14 +226,9 @@ Versi dipatok saat Tahap 1 (lockfile).
 ├── frontend/
 │   ├── Dockerfile  nginx.conf  package.json  vite.config.ts
 │   └── src/
-│       ├── app/           # router, providers, guard
-│       ├── api/           # client, tipe (dari OpenAPI), hooks
-│       ├── pages/         # Login, Dashboard, Detect, History, Performance,
-│       │                  # Dataset, About, Models, Settings
-│       ├── components/    # Layout, DataTable, StatCard, ConfusionMatrix,
-│       │                  # MeasurementForm, FaultBadge, NeighborTable,
-│       │                  # EmptyState, ErrorState, ExportButton, ConfirmDialog
-│       └── lib/
+│       ├── App.tsx  main.tsx
+│       ├── pages/  layouts/  components/
+│       └── hooks/  services/  types/  contexts/  utilities/
 ├── docker-compose.yml  .env.example  .dockerignore
 └── PHASEGUARD_IMPLEMENTATION_PLAN.md  PHASEGUARD_PROGRESS.md
 ```
@@ -308,7 +306,7 @@ Dataset **tidak** diimpor ke database; CSV tetap sumber tunggal dan dibaca read-
 | GET/POST/PATCH `/users` | Kelola pengguna | admin |
 | GET `/exports/predictions.csv` | Ekspor riwayat | login |
 | GET `/exports/models/{id}/{report}` | Laporan CSV/PNG | login |
-| GET `/health` | Health check | publik |
+| GET `/health`, `/health/ready` | Liveness dan readiness | publik |
 
 Contoh:
 
@@ -351,7 +349,7 @@ Semua halaman wajib punya state kosong/gagal yang jujur (misalnya "Belum ada mod
 | Tahap | Lingkup | Selesai jika |
 |---|---|---|
 | 0 | Audit dan perencanaan | **Selesai** |
-| 1 | Fondasi: struktur, Compose, FastAPI, Vite, Tailwind, PostgreSQL, Alembic, versi dipatok | `docker compose up` sehat; migrasi jalan |
+| 1 | Fondasi: struktur, Compose, FastAPI, Vite, Tailwind, PostgreSQL, Alembic, versi dipatok | **Kode selesai**; sisa: `docker compose up` dengan image resmi |
 | 2 | Authentication dan layout aplikasi | Test login, logout, CSRF, role lulus |
 | 3 | Inti ML: adapter, worker bootstrap, registry, inference, tetangga | Test paritas: prediksi API = pipeline asli pada seluruh test set |
 | 4 | Fault Detection | Alur input → hasil → tersimpan |
