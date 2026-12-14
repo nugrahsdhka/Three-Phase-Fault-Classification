@@ -16,10 +16,15 @@ Terakhir diperbarui: 14 Desember 2026 · Basis: commit `53062ec`
   - [x] Frontend: React, TypeScript, Vite, Tailwind, React Router, API client, komponen, halaman status
   - [x] Docker: Dockerfile, Compose (`db`, `migrate`, `backend`, `frontend`), healthcheck, volume
   - [x] Docker Compose dijalankan di komputer pengguna (localhost:8081): Sistem siap, API berjalan, database terhubung (screenshot, 14 Des 2026)
+- [x] **Tahap 2 — Database dan authentication**
+  - [x] 8 tabel + migrasi `0002`
+  - [x] Register, login, logout, current user, sesi, CSRF, rate limit, role
+  - [x] Halaman Masuk/Daftar, AuthContext, protected route, logout
+  - [x] Test backend, frontend, dan browser
+  - [ ] Dijalankan di komputer pengguna
 
 ## Belum dikerjakan
 
-- [ ] Tahap 2 — Authentication dan layout
 - [ ] Tahap 3 — Inti ML, worker, registry
 - [ ] Tahap 4 — Fault Detection
 - [ ] Tahap 5 — Prediction History + ekspor
@@ -29,52 +34,47 @@ Terakhir diperbarui: 14 Desember 2026 · Basis: commit `53062ec`
 - [ ] Tahap 9 — Model Management
 - [ ] Tahap 10 — Settings, hardening, E2E
 
-## Perubahan Tahap 1
+## Perubahan Tahap 2
 
 | Path | Isi |
 |---|---|
-| `backend/app/` | `api`, `core`, `database`, `models`, `schemas`, `services`; `ml` dan `authentication` masih kosong |
-| `backend/alembic/`, `alembic.ini` | Migrasi; URL dibaca dari environment |
-| `backend/tests/` | 13 test |
-| `backend/requirements*.lock` | Versi dipatok dengan hash |
-| `frontend/src/` | `pages`, `components`, `layouts`, `hooks`, `services`, `types`, `contexts`, `utilities` |
-| `docker-compose.yml`, `.env.example`, `*/Dockerfile`, `*/.dockerignore`, `frontend/nginx.conf` | Infrastruktur |
-| `.gitignore` | **Satu-satunya file lama yang diubah**: hanya menambah baris (`.env`, `node_modules/`, dll.) |
+| `backend/app/models/`, `alembic/versions/*0002*` | Skema database |
+| `backend/app/authentication/` | Password, sesi, dependency otorisasi, pemeriksaan Origin, rate limit |
+| `backend/app/api/v1/{auth,predictions,models}.py`, `services/`, `schemas/` | Endpoint |
+| `backend/app/cli.py` | `create-admin`, `set-role` |
+| `frontend/src/` | `AuthProvider`, `ProtectedRoute`, `AuthForm`, halaman Deteksi/Riwayat/Model, navigasi |
+| `frontend/nginx.conf` | `Host $http_host`, `X-Forwarded-For` ditimpa |
+| `backend/Dockerfile` | Uvicorn `--proxy-headers` |
+| `docker-compose.yml`, `.env.example` | Variabel sesi (punya nilai default; `.env` lama tetap berlaku) |
 
-Endpoint yang ada: `GET /api/v1/health` (proses hidup) dan `GET /api/v1/health/ready` (database; 503 bila tidak terjangkau). `/api/docs` hanya aktif bila `APP_ENV` bukan `production`.
+Dependency baru: `argon2-cffi`, `email-validator`. Tidak ada perubahan pada `Data/`, `model/`, `clasify.py`.
 
-Format error: `{"error": {"code", "message", "details", "request_id"}}`.
+Yang **belum** berfungsi: prediksi (halaman Deteksi hanya memberi tahu bahwa model belum ada), batch, training, aktivasi.
 
-## Hasil pengujian (14 Des 2026)
+## Hasil pengujian Tahap 2 (14 Des 2026)
 
 | Pemeriksaan | Hasil |
 |---|---|
-| `ruff check` / `ruff format --check` | Lulus |
-| `pytest` (termasuk database sungguhan, PostgreSQL 16) | 13 lulus, 1 peringatan deprecation dari Starlette TestClient (`httpx`) |
-| Startup backend + health | 200; readiness 200 → 503 (DB mati) → 200 |
-| `alembic upgrade` / `downgrade base` / `upgrade` / `check` | Lulus |
-| Frontend `typecheck`, `test` (4), `build`, `npm audit` | Lulus, 0 kerentanan |
-| Vite dev server + proxy `/api` | Lulus |
-| `docker compose config` | Valid; gagal dengan pesan jelas bila password kosong |
-| `docker compose build` dengan image resmi | **Gagal di lingkungan pengembangan**: Docker Hub diblokir kebijakan jaringan (HTTP 403) |
-| Compose build + up dengan **image pengganti lokal** | Lulus (rincian di bawah) |
-| Screenshot UI (1000 px dan 375 px) | Tanpa overflow; tidak ada error console selain 503 yang disengaja |
+| `pytest` dengan PostgreSQL 16 (auth, sesi, role, kepemilikan, migrasi) | 50 lulus, 1 peringatan deprecation dari TestClient |
+| `ruff check` / `format --check` | Lulus |
+| `alembic check`, downgrade ke `0001` dan `base`, upgrade lagi | Lulus |
+| Upgrade volume database Tahap 1 ke Tahap 2 di Compose | Lulus (`0001` → `0002`) |
+| Frontend `typecheck`, `test` (10), `build`, `npm audit` | Lulus, 0 kerentanan |
+| Chromium lewat Nginx di `http://localhost` | Guest, register, reload, logout, password salah, admin, role, tampilan 375 px: lulus |
+| Cookie di browser | `__Host-`, HttpOnly, Secure, SameSite=Lax; tidak terbaca JavaScript |
+| Origin asing; rate limit dengan `X-Forwarded-For` palsu | 403; tetap 429 |
+| Password di log backend | Tidak ditemukan |
+| Proxy `npm run dev` | Lulus |
 
-### Uji Compose dengan image pengganti
-
-Image dasar dirakit dari sistem lokal dan diberi nama sama dengan image resmi. Dockerfile dan `docker-compose.yml` dipakai tanpa perubahan; hanya file override sementara (`build.network: host`).
-
-Terbukti: urutan `db` → `migrate` → `backend` → `frontend`, healthcheck, proxy Nginx, fallback SPA, header keamanan, `frontend` tidak bisa menjangkau `db`, backend (uid 10001) dan frontend (uid 101) berjalan non-root, data bertahan setelah `down`/`up`, backend dibuat ulang tetap terjangkau, password tidak muncul di log backend.
-
-**Tidak terbukti:** perilaku image resmi `postgres:17-alpine`, `python:3.13-slim`, `node:22-alpine`, `nginxinc/nginx-unprivileged:1.29-alpine` (pengganti memakai PostgreSQL 16, Nginx 1.24, dan userland Ubuntu).
-
-Verifikasi lanjutan di komputer pengguna (14 Des 2026): aplikasi berjalan di `localhost:8081` dengan API dan database sehat. Ini menutup kegagalan build image resmi pada tabel di atas, yang hanya terjadi di lingkungan pengembangan.
+Uji Compose memakai image pengganti lokal (Docker Hub diblokir di lingkungan pengembangan).
 
 ## Cara menjalankan
 
 ```bash
 cp .env.example .env        # isi POSTGRES_PASSWORD, mis. dari: openssl rand -hex 32
 docker compose up --build -d --wait
+# membuat admin (password ditanyakan):
+docker compose exec backend python -m app.cli create-admin email@anda.com
 # buka http://localhost:8080
 docker compose down         # tambahkan -v HANYA bila ingin menghapus data database
 ```
@@ -88,7 +88,8 @@ pip install -r requirements-dev.lock
 export POSTGRES_DB=phaseguard POSTGRES_USER=phaseguard POSTGRES_PASSWORD=... APP_ENV=development
 alembic upgrade head
 uvicorn app.main:create_app --factory --reload
-pytest                       # RUN_DB_TESTS=1 untuk menyertakan test database
+pytest                       # test database: RUN_DB_TESTS=1 dan POSTGRES_DB berakhiran _test
+                             # (database test DIKOSONGKAN setiap test)
 
 cd ../frontend               # terminal kedua
 npm ci && npm run dev        # http://localhost:5173
@@ -118,7 +119,7 @@ Rincian: bagian 2 di `PHASEGUARD_IMPLEMENTATION_PLAN.md`.
 | K3 | Default tetap `raw` + augmentasi | Hasil terbaik pada run reproduksi |
 | K4 | Training di worker; antrean di PostgreSQL | API tidak terblokir, tanpa layanan tambahan |
 | K5 | Tidak ada upload file model | `joblib` bisa menjalankan kode |
-| K6 | Sesi server-side, Argon2id, CSRF, tanpa registrasi publik | Keamanan |
+| K6 | Sesi server-side, Argon2id, CSRF; registrasi publik selalu role `user` | Keamanan; registrasi diminta di Tahap 2 |
 | K7 | Dataset tetap CSV read-only | Jangan ubah data asli |
 | K8 | Metrik selalu dari artefak model, tidak di-hardcode | Tanpa dummy metrics |
 | K9 | Struktur backend mengikuti permintaan: `database/`, `models/`, `authentication/` (bukan `db/`) | Permintaan Tahap 1 |
@@ -128,17 +129,29 @@ Rincian: bagian 2 di `PHASEGUARD_IMPLEMENTATION_PLAN.md`.
 | K13 | Port database dan backend tidak dipublikasikan | Akses hanya lewat Nginx |
 | K14 | TypeScript 6.0 (bukan 7) | Pilihan konservatif untuk kompatibilitas tooling |
 | K15 | Antarmuka berbahasa Indonesia | Asumsi, pertanyaan 2 belum dijawab |
+| K16 | Riwayat hanya bisa dilihat pemiliknya, termasuk bagi admin | Hak akses minimum |
+| K17 | Prediksi guest tidak disimpan (`predictions.user_id` wajib) | Riwayat adalah fitur akun |
+| K18 | Model aktif ditentukan `model_activations`, bukan flag di `model_versions` | Sekaligus menyimpan riwayat aktivasi |
+| K19 | `training_records` sekaligus antrean worker | Satu sumber status |
+
+## Keterbatasan authentication
+
+- Belum ada verifikasi email, reset password, atau ganti password.
+- Registrasi memberi tahu bila email sudah terdaftar (409).
+- Rate limit disimpan di memori: reset saat backend restart, dan hanya cocok untuk satu proses. Di Docker Desktop semua klien bisa terlihat dari satu IP.
+- Akses lewat `http://<IP-LAN>` tidak bisa login karena cookie `Secure`; butuh HTTPS. Safari di `http://localhost` juga dapat menolak cookie `Secure`.
+- Sesi kedaluwarsa dibersihkan saat diakses atau saat pemiliknya login lagi, bukan oleh job berkala.
 
 ## Catatan untuk tahap berikutnya
 
 - Tahap 3 butuh `model/` dan `Data/` di container: ubah build context backend ke root atau mount read-only, dan tambahkan service `worker`.
-- Rate limit login (Tahap 2) butuh IP asli: aktifkan `--proxy-headers` Uvicorn hanya untuk Nginx.
+- `POST /predictions` memakai `get_optional_session`: guest boleh, hasil disimpan hanya bila ada sesi.
 - TanStack Query dan Recharts belum dipasang; ditambahkan saat benar-benar dipakai.
 - HTTPS belum dikonfigurasi (menunggu keputusan deployment).
 
 ## Pertanyaan terbuka
 
-1. Siapa penggunanya: hanya Anda, atau banyak akun dengan role? (asumsi: admin + user)
+1. ~~Siapa penggunanya?~~ Terjawab: guest, user terdaftar, admin.
 2. Bahasa antarmuka: Indonesia atau Inggris?
 3. Deployment: lokal saja atau server publik (perlu HTTPS dan domain)?
 4. Boleh memperbaiki README/nama `clasify.py` dan menghapus `__pycache__`?

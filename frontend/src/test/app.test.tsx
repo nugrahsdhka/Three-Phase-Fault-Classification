@@ -3,10 +3,15 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { ApiStatusProvider } from "../contexts/ApiStatusProvider";
+import { AuthProvider } from "../contexts/AuthProvider";
+
+const errorResponse = (status: number, code: string) =>
+  Response.json({ error: { code, message: code, details: [], request_id: "t" } }, { status });
 
 // fetch di-mock hanya di dalam test; aplikasi selalu memanggil API sungguhan.
 function mockApi(ready: boolean) {
   vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/auth/me")) return errorResponse(401, "not_authenticated");
     if (url.endsWith("/health")) {
       return Response.json({ status: "ok", version: "0.1.0" });
     }
@@ -19,7 +24,9 @@ const renderAt = (path: string) =>
   render(
     <MemoryRouter initialEntries={[path]}>
       <ApiStatusProvider>
-        <App />
+        <AuthProvider>
+          <App />
+        </AuthProvider>
       </ApiStatusProvider>
     </MemoryRouter>,
   );

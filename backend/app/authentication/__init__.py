@@ -1,1 +1,1 @@
-"""Autentikasi (tahap 2). Belum ada kode: belum ada endpoint yang dilindungi."""
+"""Autentikasi: password, sesi, CSRF, dan otorisasi."""

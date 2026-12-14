@@ -19,4 +19,6 @@ RUN useradd --system --uid 10001 --no-create-home phaseguard
 USER phaseguard
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+# --forwarded-allow-ips aman karena port ini tidak dipublikasikan: hanya Nginx yang terhubung.
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", \
+     "--proxy-headers", "--forwarded-allow-ips", "*"]

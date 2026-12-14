@@ -8,7 +8,10 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     server: {
       // Saat pengembangan, /api diteruskan ke backend sehingga tetap satu origin.
-      proxy: { "/api": env.API_PROXY_TARGET || "http://localhost:8000" },
+      // changeOrigin false: backend membandingkan Origin dengan Host.
+      proxy: {
+        "/api": { target: env.API_PROXY_TARGET || "http://localhost:8000", changeOrigin: false },
+      },
     },
   };
 });

@@ -3,7 +3,7 @@
 **Intelligent Three-Phase Electrical Fault Detection and Classification System**
 
 - Repository dasar: https://github.com/nugrahsdhka/Three-Phase-Fault-Classification (commit `53062ec`)
-- Status dokumen: fondasi (Tahap 1) sudah dibuat; status terkini di `PHASEGUARD_PROGRESS.md`.
+- Status dokumen: Tahap 1 (fondasi) dan Tahap 2 (database, authentication) sudah dibuat; status terkini di `PHASEGUARD_PROGRESS.md`.
 - Bagian 1 menggambarkan repository asli sebelum PhaseGuard ditambahkan.
 - Semua bagian arsitektur, database, dan API di bawah adalah **usulan**, belum ada di repository.
 
@@ -258,70 +258,66 @@ UI memisahkan dua hal: **suara model** (k milik model) dan **tetangga untuk insp
 - Tepat satu model `active`. Aktivasi manual oleh admin.
 - **Upload file model tidak diizinkan.** `joblib.load` dapat menjalankan kode arbitrer; hanya artefak buatan worker dengan hash cocok yang dimuat.
 
-### 3.7 Autentikasi
+### 3.7 Autentikasi dan otorisasi (diimplementasikan)
 
-- Token sesi acak di cookie `HttpOnly`, `Secure`, `SameSite=Lax`; database hanya menyimpan hash-nya.
-- Argon2id; rotasi sesi saat login; kedaluwarsa idle dan absolut; logout menghapus sesi.
-- CSRF token di header untuk semua request yang mengubah data.
-- Rate limit login; pesan gagal yang generik.
-- Role `admin` dan `user`. Tanpa registrasi publik; admin pertama dibuat lewat perintah CLI.
-- `Secure` dapat dimatikan hanya untuk pengembangan lokal via environment.
+- Sesi server-side. Cookie `__Host-phaseguard_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`); database hanya menyimpan SHA-256 token.
+- Argon2id; sesi baru setiap login; idle 60 menit dan absolut 12 jam (bisa diatur); logout menghapus sesi di server.
+- CSRF: token per sesi di header `X-CSRF-Token` untuk request pengubah data, ditambah pemeriksaan `Origin` (melindungi login/register).
+- Rate limit: login gagal 5 per 15 menit per akun+IP, login 30 per 15 menit per IP, register 10 per jam per IP.
+- `APP_ENV=production` menolak `SESSION_COOKIE_SECURE=false`.
+- Registrasi publik selalu menghasilkan role `user`. Admin dibuat lewat `python -m app.cli`.
 
----
-
-## 4. Desain Database Awal
-
-| Tabel | Kolom utama |
+| Peran | Akses |
 |---|---|
-| `users` | id (uuid), email unik, password_hash, role, is_active, preferences (jsonb), created_at, updated_at |
-| `sessions` | id, user_id FK, token_hash unik, csrf_token, created_at, last_seen_at, expires_at |
-| `model_versions` | id, name, artifact_path, artifact_sha256, dataset_sha256, feature_set, params (jsonb), metrics (jsonb), library_versions (jsonb), is_active, created_by FK, created_at |
-| `training_jobs` | id, status (queued/running/succeeded/failed), requested_config (jsonb), model_version_id FK null, log_path, error, created_by FK, created_at, started_at, finished_at |
-| `predictions` | id, user_id FK, model_version_id FK, ia, ib, ic, va, vb, vc (double), label, code, votes (jsonb), neighbors (jsonb), warnings (jsonb), created_at |
-| `audit_logs` | id, user_id FK, action, target_type, target_id, detail (jsonb), created_at |
+| Guest | Fault Detection (prediksi tidak disimpan) |
+| User | Fault Detection, riwayat miliknya sendiri |
+| Admin | Seperti user, ditambah Model Management dan training |
 
-Constraint dan indeks: partial unique index `model_versions(is_active) WHERE is_active`; indeks `predictions(user_id, created_at DESC)` dan `predictions(label)`. Model yang dirujuk prediksi tidak boleh dihapus.
-
-Dataset **tidak** diimpor ke database; CSV tetap sumber tunggal dan dibaca read-only.
+Dependency backend: `get_optional_session` (guest boleh), `require_session`, `require_admin`.
 
 ---
 
-## 5. Desain API Awal (`/api/v1`)
+## 4. Desain Database
 
-| Method & path | Fungsi | Akses |
+Migrasi: `0001` (baseline), `0002` (skema aplikasi). Sumber kebenaran: `backend/app/models/`.
+
+| Tabel | Isi utama | Relasi |
 |---|---|---|
-| POST `/auth/login`, POST `/auth/logout` | Sesi | publik / login |
-| GET `/auth/me` | Pengguna + CSRF token | login |
-| POST `/auth/password` | Ganti password | login |
-| POST `/predictions` | Prediksi + simpan | login |
-| GET `/predictions`, GET `/predictions/{id}` | Riwayat (filter kelas, tanggal, model; paginasi) | milik sendiri; admin semua |
-| DELETE `/predictions/{id}` | Hapus riwayat | pemilik / admin |
-| GET `/dashboard/summary` | Ringkasan | login |
-| GET `/models/active`, `/models/active/performance` | Info dan metrik model aktif | login |
-| GET `/models`, GET `/models/{id}` | Daftar, detail | admin |
-| POST `/models/{id}/activate` | Aktivasi | admin |
-| POST `/training-jobs`, GET `/training-jobs[/{id}]` | Training | admin |
-| GET `/dataset/summary`, `/dataset/rows`, `/dataset/distributions` | Eksplorasi read-only | login |
-| GET/PATCH `/settings` | Preferensi | login |
-| GET/POST/PATCH `/users` | Kelola pengguna | admin |
-| GET `/exports/predictions.csv` | Ekspor riwayat | login |
-| GET `/exports/models/{id}/{report}` | Laporan CSV/PNG | login |
-| GET `/health`, `/health/ready` | Liveness dan readiness | publik |
+| `users` | email unik (lowercase), password_hash, role, is_active | |
+| `user_sessions` | token_hash, csrf_token, last_seen_at, expires_at | user (CASCADE) |
+| `predictions` | 6 input, label, code, votes, neighbors, warnings | user (CASCADE), model_version (RESTRICT) |
+| `batch_predictions` | filename, status, jumlah baris | user (CASCADE), model_version (RESTRICT) |
+| `batch_prediction_items` | row_number, input, hasil atau error | batch (CASCADE) |
+| `model_versions` | feature_set, params, metrics, library_versions, path dan hash artefak | created_by (SET NULL) |
+| `training_records` | status, konfigurasi, log, error | model_version, requested_by (SET NULL) |
+| `model_activations` | activated_at, deactivated_at, is_current | model_version (RESTRICT) |
 
-Contoh:
+- Model aktif = satu-satunya baris `model_activations` dengan `is_current`; dijamin partial unique index.
+- `training_records` juga menjadi antrean job worker (menggantikan rancangan `training_jobs`).
+- `audit_logs` dan `users.preferences` ditunda sampai dibutuhkan.
+- Dataset tidak diimpor ke database.
 
-```json
-POST /api/v1/predictions
-{"ia": -151.29, "ib": -9.68, "ic": 85.80, "va": 0.40, "vb": -0.13, "vc": -0.27}
+---
 
-{"id": "…", "label": "LG (A-G)", "code": "1001",
- "votes": [{"label": "LG (A-G)", "share": 1.0}],
- "model": {"id": "…", "feature_set": "raw", "k": 1},
- "neighbors": [{"label": "…", "distance": 0.0, "synthetic": false}],
- "warnings": []}
-```
+## 5. Desain API (`/api/v1`)
 
-Aturan: keenam input wajib dan berhingga (tolak NaN/inf). Peringatan mengikuti `clasify.py`: |z| > 4, dan label LLL/LLLG.
+| Method & path | Fungsi | Akses | Status |
+|---|---|---|---|
+| GET `/health`, `/health/ready` | Liveness, readiness | publik | ada |
+| POST `/auth/register`, `/auth/login` | Buat sesi | publik | ada |
+| POST `/auth/logout`, GET `/auth/me` | Akhiri sesi, pengguna saat ini | login | ada |
+| GET `/predictions`, `/predictions/{id}` | Riwayat milik sendiri | login | ada |
+| GET `/models`, `/training-records` | Daftar versi dan training | admin | ada |
+| POST `/predictions` | Prediksi; disimpan hanya bila login | guest, login | Tahap 3–4 |
+| DELETE `/predictions/{id}` | Hapus riwayat sendiri | login | Tahap 5 |
+| GET `/models/active`, `/models/active/performance` | Info dan metrik model aktif | login | Tahap 6 |
+| POST `/models/{id}/activate`, POST `/training-records` | Aktivasi, training | admin | Tahap 9 |
+| GET `/dataset/...` | Eksplorasi read-only | login | Tahap 7 |
+| GET `/dashboard/summary` | Ringkasan | login | Tahap 8 |
+| POST `/auth/password`, GET/PATCH `/settings`, `/users` | Pengaturan | login / admin | Tahap 10 |
+| GET `/exports/...` | Ekspor CSV/PNG | login | Tahap 5–6 |
+
+Aturan input prediksi: keenam nilai wajib dan berhingga (tolak NaN/inf). Peringatan mengikuti `clasify.py`: |z| > 4, dan label LLL/LLLG.
 
 ---
 
@@ -331,7 +327,7 @@ Aturan: keenam input wajib dan berhingga (tolak NaN/inf). Peringatan mengikuti `
 |---|---|---|---|---|---|
 | 9 | Authentication | Login, logout, role, proteksi route | `users`, `sessions` | Login / `auth` | DB |
 | 7 | Model Management | Training, daftar versi, aktivasi, log | `model/`, registry | Models / `models`, `training-jobs` | 9, worker |
-| 2 | Fault Detection | Form 6 input, hasil, suara, tetangga, peringatan | model aktif | Detect / `predictions` | 9, 7 (registry + bootstrap) |
+| 2 | Fault Detection (boleh guest) | Form 6 input, hasil, suara, tetangga, peringatan | model aktif | Detect / `predictions` | 7 (registry + bootstrap) |
 | 3 | Prediction History | Tabel, filter, detail | `predictions` | History / `predictions` | 2 |
 | 4 | Model Performance | Akurasi, F1, per kelas, confusion matrix, distribusi | laporan run | Performance / `models/active/performance` | 7 |
 | 5 | Dataset Explorer | Tabel paginasi, distribusi kelas, histogram, scatter | `classData.csv` | Dataset / `dataset` | 9 |
@@ -349,8 +345,8 @@ Semua halaman wajib punya state kosong/gagal yang jujur (misalnya "Belum ada mod
 | Tahap | Lingkup | Selesai jika |
 |---|---|---|
 | 0 | Audit dan perencanaan | **Selesai** |
-| 1 | Fondasi: struktur, Compose, FastAPI, Vite, Tailwind, PostgreSQL, Alembic, versi dipatok | **Kode selesai**; sisa: `docker compose up` dengan image resmi |
-| 2 | Authentication dan layout aplikasi | Test login, logout, CSRF, role lulus |
+| 1 | Fondasi: struktur, Compose, FastAPI, Vite, Tailwind, PostgreSQL, Alembic, versi dipatok | **Selesai** |
+| 2 | Database, authentication, layout | **Selesai** |
 | 3 | Inti ML: adapter, worker bootstrap, registry, inference, tetangga | Test paritas: prediksi API = pipeline asli pada seluruh test set |
 | 4 | Fault Detection | Alur input → hasil → tersimpan |
 | 5 | Prediction History + ekspor CSV | Filter, paginasi, isolasi antar user teruji |
@@ -364,4 +360,4 @@ Urutan ini membangun mesin registry di Tahap 3 (prasyarat prediksi), sedangkan U
 
 ### Di luar lingkup awal (tidak diminta atau belum didukung repository)
 
-Prediksi batch/upload CSV, data real-time dari sensor, algoritma selain KNN, upload dataset atau model.
+Fitur prediksi batch/upload CSV (tabelnya sudah disiapkan di Tahap 2, belum dijadwalkan), data real-time dari sensor, algoritma selain KNN, upload dataset atau model.

@@ -12,7 +12,7 @@ export function SystemStatusPage() {
       <div>
         <h1 className="text-2xl font-semibold">Status sistem</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Tahap fondasi. Login, deteksi gangguan, dan fitur lainnya belum tersedia.
+          Akun dan login sudah tersedia. Deteksi gangguan menyusul setelah integrasi model.
         </p>
       </div>
 

@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -17,6 +17,11 @@ class Settings(BaseSettings):
 
     # Daftar origin dipisah koma. Kosong = tidak ada akses lintas origin.
     cors_origins: str = ""
+
+    # Cookie sesi. Secure wajib di production; browser modern tetap mengirimnya di http://localhost.
+    session_cookie_secure: bool = True
+    session_idle_minutes: int = Field(60, ge=1)
+    session_absolute_hours: int = Field(12, ge=1)
 
     postgres_host: str = "localhost"
     postgres_port: int = 5432
@@ -37,6 +42,18 @@ class Settings(BaseSettings):
         if not value.get_secret_value():
             raise ValueError("POSTGRES_PASSWORD wajib diisi")
         return value
+
+    @model_validator(mode="after")
+    def require_secure_cookie_in_production(self) -> "Settings":
+        if self.app_env == "production" and not self.session_cookie_secure:
+            raise ValueError("SESSION_COOKIE_SECURE tidak boleh false bila APP_ENV=production")
+        return self
+
+    @property
+    def session_cookie_name(self) -> str:
+        # Prefix __Host- membuat browser menolak cookie tanpa Secure atau dengan Domain.
+        prefix = "__Host-" if self.session_cookie_secure else ""
+        return f"{prefix}phaseguard_session"
 
     @property
     def cors_origin_list(self) -> list[str]:

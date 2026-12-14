@@ -20,10 +20,23 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
   return typeof value === "object" && value !== null && "error" in value;
 }
 
+// Token CSRF hanya disimpan di memori; diperoleh lagi dari /auth/me setelah reload.
+let csrfToken: string | null = null;
+export const setCsrfToken = (token: string | null) => {
+  csrfToken = token;
+};
+
+/** Dipanggil saat server menyatakan sesi tidak sah, agar UI ikut menyesuaikan. */
+let sessionErrorHandler: ((code: string) => void) | null = null;
+export const onSessionError = (handler: ((code: string) => void) | null) => {
+  sessionErrorHandler = handler;
+};
+
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body) headers.set("Content-Type", "application/json");
+  if (csrfToken && init.method && init.method !== "GET") headers.set("X-CSRF-Token", csrfToken);
 
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   let response: Response;
@@ -31,7 +44,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     response = await fetch(`${BASE_URL}${path}`, {
       ...init,
       headers,
-      // Disiapkan untuk cookie sesi pada tahap authentication.
+      // Cookie sesi bersifat HttpOnly; browser yang mengirimnya.
       credentials: "include",
       signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
     });
@@ -40,10 +53,12 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     throw new ApiError(0, "network_error", "API tidak dapat dihubungi.");
   }
 
+  if (response.status === 204) return undefined as T;
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     if (isErrorBody(body)) {
       const { code, message, request_id } = body.error;
+      if (code === "not_authenticated" || code === "csrf_failed") sessionErrorHandler?.(code);
       throw new ApiError(response.status, code, message, request_id, body);
     }
     throw new ApiError(response.status, "http_error", `HTTP ${response.status}`, undefined, body);

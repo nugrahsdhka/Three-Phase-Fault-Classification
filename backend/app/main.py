@@ -5,6 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.api.router import api_v1
+from app.authentication.origin import OriginCheckMiddleware
+from app.authentication.rate_limit import RateLimiter
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import setup_logging
@@ -23,9 +25,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url="/api/openapi.json" if docs else None,
     )
+    app.state.settings = settings
+    app.state.rate_limiter = RateLimiter()
     register_exception_handlers(app)
     app.include_router(api_v1)
 
+    app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.cors_origin_list)
     app.add_middleware(RequestContextMiddleware)
     # Ditambahkan terakhir = lapisan terluar, sehingga respons error pun membawa header CORS.
     if settings.cors_origin_list:
