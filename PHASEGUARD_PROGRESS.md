@@ -21,7 +21,7 @@ Terakhir diperbarui: 14 Desember 2026 · Basis: commit `53062ec`
   - [x] Register, login, logout, current user, sesi, CSRF, rate limit, role
   - [x] Halaman Masuk/Daftar, AuthContext, protected route, logout
   - [x] Test backend, frontend, dan browser
-  - [ ] Dijalankan di komputer pengguna
+  - [x] Dijalankan di komputer pengguna (localhost:8081): akun masuk, halaman Deteksi dan menu Riwayat tampil (screenshot, 14 Des 2026); akses admin belum diverifikasi di sana
 
 ## Belum dikerjakan
 
