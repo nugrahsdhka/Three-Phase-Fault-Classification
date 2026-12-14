@@ -10,12 +10,12 @@ Terakhir diperbarui: 14 Desember 2026 · Basis: commit `53062ec`
   - [x] Reproduksi `main.py`, `compare_features.py`, `check_generalization.py`, `clasify.py` pada salinan kerja
   - [x] Arsitektur, database, API, pemetaan fitur
   - [x] Kedua dokumen dibuat
-- [~] **Tahap 1 — Fondasi** (kode selesai; build dengan image resmi belum diverifikasi)
+- [x] **Tahap 1 — Fondasi** (selesai)
   - [x] Backend: FastAPI, settings dari environment, `/api/v1`, CORS, error terpusat, validasi, logging, health
   - [x] Database: engine, session, Base, Alembic, migrasi baseline `0001` (tanpa tabel)
   - [x] Frontend: React, TypeScript, Vite, Tailwind, React Router, API client, komponen, halaman status
   - [x] Docker: Dockerfile, Compose (`db`, `migrate`, `backend`, `frontend`), healthcheck, volume
-  - [ ] `docker compose up --build` dengan image resmi di mesin Anda
+  - [x] Docker Compose dijalankan di komputer pengguna (localhost:8081): Sistem siap, API berjalan, database terhubung (screenshot, 14 Des 2026)
 
 ## Belum dikerjakan
 
@@ -67,6 +67,8 @@ Image dasar dirakit dari sistem lokal dan diberi nama sama dengan image resmi. D
 Terbukti: urutan `db` → `migrate` → `backend` → `frontend`, healthcheck, proxy Nginx, fallback SPA, header keamanan, `frontend` tidak bisa menjangkau `db`, backend (uid 10001) dan frontend (uid 101) berjalan non-root, data bertahan setelah `down`/`up`, backend dibuat ulang tetap terjangkau, password tidak muncul di log backend.
 
 **Tidak terbukti:** perilaku image resmi `postgres:17-alpine`, `python:3.13-slim`, `node:22-alpine`, `nginxinc/nginx-unprivileged:1.29-alpine` (pengganti memakai PostgreSQL 16, Nginx 1.24, dan userland Ubuntu).
+
+Verifikasi lanjutan di komputer pengguna (14 Des 2026): aplikasi berjalan di `localhost:8081` dengan API dan database sehat. Ini menutup kegagalan build image resmi pada tabel di atas, yang hanya terjadi di lingkungan pengembangan.
 
 ## Cara menjalankan
 
