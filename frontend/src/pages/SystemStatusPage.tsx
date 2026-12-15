@@ -12,7 +12,7 @@ export function SystemStatusPage() {
       <div>
         <h1 className="text-2xl font-semibold">Status sistem</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Akun, login, dan deteksi gangguan sudah tersedia. Riwayat prediksi belum diisi otomatis.
+          Deteksi gangguan satu sampel dan batch CSV sudah tersedia. Pengguna login mendapat riwayat otomatis.
         </p>
       </div>
 

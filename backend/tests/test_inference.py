@@ -17,26 +17,13 @@ from app.ml import artifacts, bootstrap, legacy
 from app.ml.faults import describe
 from app.ml.inference import LoadedModel, ModelUnavailable, load_model
 from app.ml.reliability import assess_input, calibrate, warnings_for
-from app.models import ModelActivation, ModelVersion, Prediction
+from app.models import ModelActivation, Prediction
+from tests.conftest import clone
 from tests.test_auth import login, register
 
 config = legacy.config
 COLS = config.FEATURE_COLS
 URL = "/api/v1/predictions"
-
-
-def clone(version: ModelVersion) -> ModelVersion:
-    skip = {"id", "created_at"}
-    columns = ModelVersion.__table__.columns.keys()
-    return ModelVersion(**{c: getattr(version, c) for c in columns if c not in skip})
-
-
-@pytest.fixture(scope="session")
-def trained(tmp_path_factory):
-    """Jalankan pipeline asli sekali, lalu siapkan baris registry-nya."""
-    root = tmp_path_factory.mktemp("artifacts")
-    run_dir = bootstrap._train(root)
-    return root, run_dir, bootstrap._build_version(root, run_dir)
 
 
 @pytest.fixture(scope="session")
@@ -74,19 +61,6 @@ def values_of(row) -> dict[str, float]:
 
 def body_of(values) -> dict[str, float]:
     return {c.lower(): v for c, v in values.items()}
-
-
-@pytest.fixture
-def served(app, client, db, trained):
-    """API dengan model hasil training terdaftar dan aktif di database test."""
-    root, _, template = trained
-    version = clone(template)
-    db.add(version)
-    db.flush()
-    db.add(ModelActivation(model_version_id=version.id))
-    db.commit()
-    app.state.model_provider.root = root
-    return client, version
 
 
 # --- konsistensi dengan implementasi asli ----------------------------------------
@@ -319,14 +293,13 @@ def test_guest_can_predict_and_nothing_is_saved(served, original, db):
     assert db.scalar(select(func.count()).select_from(Prediction)) == 0
 
 
-def test_logged_in_user_needs_csrf_and_history_is_not_written(served, db):
+def test_logged_in_user_needs_csrf(served, db):
     client, _ = served
     register(client)
     csrf = login(client).json()["csrf_token"]
     body = dict.fromkeys(["ia", "ib", "ic", "va", "vb", "vc"], 0.0)
     assert client.post(URL, json=body).status_code == 403
     assert client.post(URL, json=body, headers={"X-CSRF-Token": csrf}).status_code == 200
-    assert db.scalar(select(func.count()).select_from(Prediction)) == 0
 
 
 VALID = {"ia": 1.0, "ib": 2.0, "ic": 3.0, "va": 0.1, "vb": 0.2, "vc": 0.3}

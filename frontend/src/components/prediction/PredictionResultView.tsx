@@ -1,34 +1,12 @@
-import type { ReactNode } from "react";
 import type { MeasurementKey, PredictionResult } from "../../types/api";
-import { cn } from "../../utilities/cn";
+import { downloadCsv } from "../../utilities/csv";
+import { singleCsv } from "../../utilities/exportResults";
 import { formatNumber } from "../../utilities/measurement";
 import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
-
-const BITS = ["G", "C", "B", "A"] as const;
-
-function Table({ label, head, children }: { label: string; head: string[]; children: ReactNode }) {
-  return (
-    <div className="overflow-x-auto">
-      <table aria-label={label} className="w-full text-left text-sm">
-        <thead className="text-slate-500">
-          <tr>
-            {head.map((name) => (
-              <th key={name} scope="col" className="py-1 pr-4 font-medium">
-                {name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">{children}</tbody>
-      </table>
-    </div>
-  );
-}
-
-const Cell = ({ children }: { children: ReactNode }) => (
-  <td className="py-1.5 pr-4 whitespace-nowrap">{children}</td>
-);
+import { Cell, Table } from "../ui/Table";
+import { FaultSummary } from "./FaultSummary";
 
 export function PredictionResultView({ result }: { result: PredictionResult }) {
   const { prediction, input_assessment: assessment, voting, neighbors, warnings, model } = result;
@@ -37,30 +15,25 @@ export function PredictionResultView({ result }: { result: PredictionResult }) {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Badge tone={result.saved ? "success" : "neutral"}>
+          {result.saved ? "Tersimpan di riwayat" : "Tidak disimpan"}
+        </Badge>
+        <Button onClick={() => downloadCsv("phaseguard_hasil.csv", singleCsv(result))}>
+          Ekspor CSV
+        </Button>
+      </div>
+
       <Card title="Kelas hasil klasifikasi">
-        <p className="text-2xl font-semibold">{prediction.label}</p>
-        <dl className="mt-3 flex gap-2" aria-label="Bit label">
-          {BITS.map((bit) => (
-            <div
-              key={bit}
-              className={cn(
-                "w-12 rounded-md border py-1 text-center",
-                prediction.bits[bit] ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300",
-              )}
-            >
-              <dt className="text-xs">{bit}</dt>
-              <dd className="text-lg font-semibold">{prediction.bits[bit]}</dd>
-            </div>
+        <FaultSummary fault={prediction} />
+      </Card>
+
+      <Card title="Penjelasan">
+        <ul className="space-y-1 text-sm">
+          {result.explanation.map((sentence) => (
+            <li key={sentence}>{sentence}</li>
           ))}
-        </dl>
-        <p className="mt-3 text-sm">
-          Fase terlibat menurut label:{" "}
-          <strong>{prediction.phases.join(", ") || "tidak ada"}</strong>. Ground:{" "}
-          <strong>{prediction.ground_involved ? "ya" : "tidak"}</strong>.
-        </p>
-        <p className="mt-2 text-xs text-slate-500">
-          Ini keluaran model klasifikasi, bukan bukti kondisi listrik di lapangan.
-        </p>
+        </ul>
       </Card>
 
       <Card title="Validitas input">

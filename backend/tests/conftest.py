@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.database import session
 from app.main import create_app
+from app.ml import bootstrap
+from app.models import ModelActivation, ModelVersion
 
 
 def make_settings(**overrides) -> Settings:
@@ -34,7 +36,7 @@ def app():
 @pytest.fixture
 def client(app, request):
     # Test authentication dan inference butuh database; test dasar tidak.
-    if request.module.__name__.endswith(("test_auth", "test_inference")):
+    if request.module.__name__.endswith(("test_auth", "test_inference", "test_batch")):
         request.getfixturevalue("db")
     # https agar cookie Secure dikirim kembali oleh klien test.
     return TestClient(app, base_url="https://testserver")
@@ -71,3 +73,30 @@ def real_database():
     session.get_engine().dispose()
     for cached in (session.get_engine, session._session_factory):
         cached.cache_clear()
+
+
+def clone(version: ModelVersion) -> ModelVersion:
+    skip = {"id", "created_at"}
+    columns = ModelVersion.__table__.columns.keys()
+    return ModelVersion(**{c: getattr(version, c) for c in columns if c not in skip})
+
+
+@pytest.fixture(scope="session")
+def trained(tmp_path_factory):
+    """Jalankan pipeline asli sekali, lalu siapkan baris registry-nya."""
+    root = tmp_path_factory.mktemp("artifacts")
+    run_dir = bootstrap._train(root)
+    return root, run_dir, bootstrap._build_version(root, run_dir)
+
+
+@pytest.fixture
+def served(app, client, db, trained):
+    """API dengan model hasil training terdaftar dan aktif di database test."""
+    root, _, template = trained
+    version = clone(template)
+    db.add(version)
+    db.flush()
+    db.add(ModelActivation(model_version_id=version.id))
+    db.commit()
+    app.state.model_provider.root = root
+    return client, version

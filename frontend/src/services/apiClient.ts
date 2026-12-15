@@ -32,13 +32,17 @@ export const onSessionError = (handler: ((code: string) => void) | null) => {
   sessionErrorHandler = handler;
 };
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = TIMEOUT_MS,
+): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
-  if (init.body) headers.set("Content-Type", "application/json");
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (csrfToken && init.method && init.method !== "GET") headers.set("X-CSRF-Token", csrfToken);
 
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
     response = await fetch(`${BASE_URL}${path}`, {
@@ -58,6 +62,8 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   if (!response.ok) {
     if (isErrorBody(body)) {
       const { code, message, request_id } = body.error;
+      // Token sesi yang sudah mati tidak boleh ikut di request berikutnya sebagai guest.
+      if (code === "not_authenticated") setCsrfToken(null);
       if (code === "not_authenticated" || code === "csrf_failed") sessionErrorHandler?.(code);
       throw new ApiError(response.status, code, message, request_id, body);
     }

@@ -1,6 +1,6 @@
 # PhaseGuard — Progress
 
-Terakhir diperbarui: 15 Desember 2026 · Basis: commit `318da00`
+Terakhir diperbarui: 15 Desember 2026 · Basis: commit `0342475`
 
 ## Tahap selesai
 
@@ -28,49 +28,52 @@ Terakhir diperbarui: 15 Desember 2026 · Basis: commit `318da00`
   - [x] `POST /api/v1/predictions` dan halaman Deteksi
   - [x] Test paritas, backend, frontend, Compose, browser
   - [x] Dijalankan di komputer pengguna (localhost:8081): prediksi contoh LG (A-G) sebagai tamu sama dengan hasil uji (screenshot, 15 Des 2026); jalur login belum diverifikasi di sana
+- [x] **Tahap 4 — Fault Detection**
+  - [x] Prediksi tunggal: validasi, loading, error, penjelasan, skema gangguan, ekspor CSV
+  - [x] Batch CSV: validasi, pratinjau, error per baris, progres, ringkasan, distribusi, detail, ekspor
+  - [x] Penyimpanan otomatis untuk pengguna login; guest tanpa record database
+  - [x] Riwayat batch di API; halaman Riwayat menampilkan daftar tunggal dan batch
+  - [x] Test backend, frontend, Compose, browser
+  - [x] Dicoba pengguna di komputernya: alur guest dan login berhasil (laporan pengguna, 15 Des 2026)
 
 ## Belum dikerjakan
 
-- [ ] Tahap 4 — Menyimpan prediksi user login ke riwayat
-- [ ] Tahap 5 — Prediction History + ekspor
+- [ ] Tahap 5 — Prediction History (filter, paginasi, detail, hapus) + ekspor riwayat
 - [ ] Tahap 6 — Model Performance + About
 - [ ] Tahap 7 — Dataset Explorer
 - [ ] Tahap 8 — Dashboard
 - [ ] Tahap 9 — Model Management
 - [ ] Tahap 10 — Settings, hardening, E2E
 
-## Perubahan Tahap 3
+## Perubahan Tahap 4
 
 | Path | Isi |
 |---|---|
-| `backend/app/ml/` | `legacy`, `artifacts`, `train_runner`, `bootstrap`, `inference`, `faults`, `reliability` |
-| `backend/app/schemas/inference.py`, `services/prediction.py`, `api/v1/predictions.py` | Endpoint prediksi |
-| `frontend/src/` | Halaman Deteksi, `components/prediction/`, `utilities/measurement.ts` |
-| `docker-compose.yml`, `backend/Dockerfile` | Build context pindah ke root; service `model-init`; volume `artifacts` |
-| `.dockerignore` (root) | Allowlist isi build backend. `backend/.dockerignore` tidak lagi dipakai |
-| `backend/pyproject.toml`, lockfile | numpy 2.5.3, pandas 3.0.5, scikit-learn 1.9.1, joblib 1.6.0, matplotlib 3.11.2 |
+| `backend/app/services/csv_input.py` | Parser dan validasi CSV |
+| `backend/app/services/{prediction,history}.py`, `api/v1/predictions.py`, `schemas/` | Batch, penyimpanan, riwayat batch |
+| `backend/app/ml/{inference,faults}.py` | Prediksi vektor (`predict_many`), penjelasan |
+| `frontend/src/components/{prediction,batch}/` | Hasil, skema, batch, grafik distribusi |
+| `frontend/src/utilities/{csv,exportResults}.ts` | Ekspor |
+| `frontend/nginx.conf` | `client_max_body_size 3m` |
 
-Tidak ada perubahan pada `Data/`, `model/`, `clasify.py`. Tidak ada migrasi database baru.
+Tidak ada dependency baru, migrasi database, atau perubahan pada `Data/`, `model/`, `clasify.py`.
 
-Yang **belum** berfungsi: penyimpanan riwayat, prediksi batch, training/aktivasi dari UI.
-
-## Hasil pengujian Tahap 3 (15 Des 2026)
+## Hasil pengujian Tahap 4 (15 Des 2026)
 
 | Pemeriksaan | Hasil |
 |---|---|
-| `pytest` dengan PostgreSQL 16 | 97 lulus, 1 peringatan deprecation dari TestClient |
-| Paritas dengan pipeline asli (2.881 baris uji) dan `clasify.py` | Lulus |
-| Metrik model bootstrap | akurasi 0,9292, F1 macro 0,9230, k=1, euclidean (sama dengan audit) |
+| `pytest` dengan PostgreSQL 16 | 143 lulus, 1 peringatan deprecation dari TestClient |
 | `ruff check` / `format --check` | Lulus |
-| Frontend `typecheck`, `test` (16), `build`, `npm audit` | Lulus, 0 kerentanan |
-| Compose di atas volume database Tahap 2 | Lulus; `model-init` melatih sekali, `up` berikutnya melewati training |
-| Volume artefak di backend | Read-only |
-| Chromium: guest, login + CSRF, input di luar sebaran, 422, 403, 375 px | Lulus; tidak ada baris baru di `predictions` |
-| Pemuatan model di backend | Sekali untuk beberapa request |
+| Frontend `typecheck`, `test` (23), `build`, `npm audit` | Lulus, 0 kerentanan |
+| Chromium + Compose: batch `classData.csv` (7.861 baris) sebagai guest | 7.861 berhasil, ±0,9 detik |
+| Jumlah baris di seluruh tabel terkait sebelum dan sesudah aksi guest | Sama |
+| Login: tunggal lalu batch `classData.csv` | +1 prediction; +1 batch, +7.861 item |
+| Riwayat tanpa login; batch milik pengguna lain | 401; 404 |
+| CSV titik koma, kolom hilang, file 2,5 MB, tampilan 375 px | Sesuai harapan |
 
 Uji Compose memakai image pengganti lokal (Docker Hub diblokir di lingkungan pengembangan).
 
-Bug yang ditemukan uji browser dan sudah diperbaiki: halaman hasil crash karena frontend membaca kunci nilai tetangga dengan huruf besar. Test backend kini memeriksa kontrak kuncinya.
+Batch atas `classData.csv` bukan ukuran akurasi: sebagian besar barisnya adalah data latih.
 
 ## Cara menjalankan
 
@@ -141,6 +144,9 @@ Rincian: bagian 2 di `PHASEGUARD_IMPLEMENTATION_PLAN.md`.
 | K20 | Model awal dibuat service `model-init` dari `model/main.py` asli | Repository tidak menyertakan model; training management di luar tahap ini |
 | K21 | Ambang peringatan diturunkan dari data latih model aktif; persentil 99 dan F1 0,8 adalah pilihan desain | Bisa diubah di `app/ml/reliability.py` |
 | K22 | Backend tidak menulis `__pycache__` saat meng-import `model/` | Repository asli meng-commit cache tersebut |
+| K23 | CSV dikirim sebagai body mentah, bukan multipart | Tanpa dependency baru |
+| K24 | Ekspor hasil dibuat di browser | Guest bisa ekspor tanpa data disimpan di server |
+| K25 | Batch diproses sinkron dalam satu request | ±1 detik untuk seluruh dataset; antrean belum dibutuhkan |
 
 ## Keterbatasan authentication
 
@@ -152,10 +158,10 @@ Rincian: bagian 2 di `PHASEGUARD_IMPLEMENTATION_PLAN.md`.
 
 ## Catatan untuk tahap berikutnya
 
-- Tahap 4: simpan hasil hanya bila ada sesi (`user_id` dari sesi, bukan dari request); tabel `predictions` sudah punya kolom votes, neighbors, warnings.
-- `POST /predictions` belum punya rate limit; perlu sebelum server dibuka ke publik.
+- Tahap 5: `GET /predictions` dan `/predictions/batches` sudah ada; belum ada filter, halaman detail, hapus, dan ekspor riwayat.
+- Endpoint prediksi (terutama batch) belum punya rate limit; wajib sebelum server dibuka ke publik.
+- Satu batch login bisa menulis 10.000 baris; belum ada kuota atau retensi riwayat.
 - `worker` belum ada; dibutuhkan saat training dari UI (Tahap 9).
-- TanStack Query dan Recharts belum dipasang.
 - HTTPS belum dikonfigurasi (menunggu keputusan deployment).
 
 ## Pertanyaan terbuka

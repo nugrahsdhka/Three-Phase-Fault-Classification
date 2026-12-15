@@ -61,17 +61,32 @@ export type FeatureName = "Ia" | "Ib" | "Ic" | "Va" | "Vb" | "Vc";
 export type MeasurementKey = Lowercase<FeatureName>;
 export type Measurements = Record<MeasurementKey, number>;
 
+export interface ModelInfo {
+  name: string;
+  feature_set: string;
+  metric: string;
+}
+
+export interface Fault {
+  label: string;
+  code: string;
+  bits: Record<"G" | "C" | "B" | "A", number>;
+  ground_involved: boolean;
+  phases: string[];
+}
+
+export interface Warning {
+  code: string;
+  message: string;
+}
+
+export type InputStatus = "in_distribution" | "out_of_distribution";
+
 export interface PredictionResult {
-  prediction: {
-    label: string;
-    code: string;
-    bits: Record<"G" | "C" | "B" | "A", number>;
-    ground_involved: boolean;
-    phases: string[];
-  };
+  prediction: Fault;
   input: Measurements;
   input_assessment: {
-    status: "in_distribution" | "out_of_distribution";
+    status: InputStatus;
     ranges: { feature: FeatureName; value: number; min: number; max: number; within: boolean }[];
     standardized_outliers: { feature: string; z: number }[];
     nearest_distance: number;
@@ -91,7 +106,63 @@ export interface PredictionResult {
     synthetic: boolean;
     values: Measurements;
   }[];
-  warnings: { code: string; message: string }[];
-  model: { name: string; feature_set: string; metric: string };
+  warnings: Warning[];
+  explanation: string[];
+  model: ModelInfo;
   saved: boolean;
+  id: string | null;
+}
+
+export interface BatchValidation {
+  delimiter: string;
+  columns: string[];
+  ignored_columns: string[];
+  total_rows: number;
+  valid_rows: number;
+  invalid_rows: number;
+  preview: { row: number; values: Record<MeasurementKey, string>; error: string | null }[];
+  errors: { row: number; error: string }[];
+}
+
+export interface BatchRow {
+  row: number;
+  input: Measurements | null;
+  prediction: Fault | null;
+  input_status: InputStatus | null;
+  nearest_distance: number | null;
+  warnings: Warning[];
+  explanation: string[];
+  error: string | null;
+}
+
+export interface BatchResult {
+  filename: string;
+  ignored_columns: string[];
+  summary: {
+    total_rows: number;
+    succeeded_rows: number;
+    failed_rows: number;
+    in_distribution: number;
+    out_of_distribution: number;
+    rows_with_warnings: number;
+    distribution: { label: string; count: number }[];
+  };
+  rows: BatchRow[];
+  model: ModelInfo;
+  saved: boolean;
+  id: string | null;
+}
+
+export interface BatchRecord {
+  id: string;
+  filename: string;
+  total_rows: number;
+  succeeded_rows: number;
+  failed_rows: number;
+  created_at: string;
+}
+
+export interface BatchPage {
+  items: BatchRecord[];
+  total: number;
 }

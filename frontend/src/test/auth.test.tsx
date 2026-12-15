@@ -30,7 +30,9 @@ function mockServer(initial: User | null, options: { badPassword?: boolean } = {
       current = null;
       return new Response(null, { status: 204 });
     }
-    if (path === "/predictions") return Response.json({ items: [], total: 0 });
+    if (path === "/predictions" || path === "/predictions/batches") {
+      return Response.json({ items: [], total: 0 });
+    }
     return Response.json({ status: "ok", database: "ok", version: "t" });
   });
   return calls;

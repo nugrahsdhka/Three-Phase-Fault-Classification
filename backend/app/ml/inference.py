@@ -48,24 +48,44 @@ class LoadedModel:
         return legacy.features.build_features(raw, self.feature_set)
 
     def predict(self, values: dict[str, float]) -> dict:
-        X = self.features(values)
+        return self.predict_many([values])[0]
+
+    def predict_many(self, rows: list[dict[str, float]]) -> list[dict]:
+        """Satu jalur untuk prediksi tunggal dan batch, dihitung sekaligus (vektor)."""
+        raw = pd.DataFrame(
+            [[row[c] for c in legacy.config.FEATURE_COLS] for row in rows],
+            columns=legacy.config.FEATURE_COLS,
+        )
+        X = legacy.features.build_features(raw, self.feature_set)
         knn = self.pipeline[-1]
-        label = str(self.pipeline.predict(X)[0])
-        shares = dict(zip(knn.classes_, self.pipeline.predict_proba(X)[0], strict=True))
+        labels = self.pipeline.predict(X)
+        probabilities = self.pipeline.predict_proba(X)
 
         scaled = self.pipeline[:-1].transform(X)
         count = min(max(knn.n_neighbors, INSPECTION_NEIGHBORS), knn.n_samples_fit_)
         distances, indices = knn.kneighbors(scaled, n_neighbors=count)
+        return [
+            self._result(
+                str(labels[i]),
+                dict(zip(knn.classes_, probabilities[i], strict=True)),
+                scaled[i],
+                distances[i],
+                indices[i],
+                knn.n_neighbors,
+            )
+            for i in range(len(rows))
+        ]
 
+    def _result(self, label, shares, standardized, distances, indices, k) -> dict:
         neighbors = []
-        for rank, (distance, i) in enumerate(zip(distances[0], indices[0], strict=True), start=1):
+        for rank, (distance, i) in enumerate(zip(distances, indices, strict=True), start=1):
             row = dict(zip(self.columns, self.reference_X[i], strict=True))
             neighbors.append(
                 {
                     "rank": rank,
                     "label": str(self.reference_y[i]),
                     "distance": float(distance),
-                    "used_in_vote": rank <= knn.n_neighbors,
+                    "used_in_vote": rank <= k,
                     "synthetic": bool(self.reference_synthetic[i]),
                     "values": {c.lower(): float(row[c]) for c in legacy.config.FEATURE_COLS},
                 }
@@ -78,8 +98,7 @@ class LoadedModel:
         ]
         return {
             "label": label,
-            "features": X,
-            "standardized": scaled[0],
+            "standardized": standardized,
             "distribution": distribution,
             "neighbors": neighbors,
         }

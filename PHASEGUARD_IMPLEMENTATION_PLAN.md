@@ -288,7 +288,8 @@ Dependency backend: `get_optional_session` (guest boleh), `require_session`, `re
 | `voting` | k, bobot, komposisi suara (bukan probabilitas kebenaran) |
 | `neighbors` | 5 tetangga: label, jarak, ikut voting atau tidak, sintetis atau asli, nilai |
 | `warnings` | kode dan pesan |
-| `model`, `saved` | model yang dipakai; `saved` selalu `false` pada tahap ini |
+| `explanation` | kalimat penjelasan dari bit label, voting, dan status input |
+| `model`, `saved`, `id` | model yang dipakai; `saved`/`id` terisi hanya untuk pengguna login |
 
 Status input dan kelas hasil terpisah; peringatan tidak pernah mengubah kelas.
 
@@ -314,6 +315,18 @@ Pengukuran pada data uji (model bootstrap, k=1):
 | `out_of_distribution` | 22 baris, 0,864 | 10 baris, 0,700 |
 
 Cara membaca: data uji berasal dari sebaran yang sama dengan data latih (lihat M3), jadi angka ini bukan performa lapangan. `low_class_f1` diturunkan dari data uji yang sama sehingga angkanya bukan bukti independen. `augmented_only_class` pada baris asli selalu salah secara konstruksi (data asli tidak punya kelas itu).
+
+### 3.9 Batch, penyimpanan, dan ekspor (diimplementasikan)
+
+**Format CSV.** Wajib kolom Ia, Ib, Ic, Va, Vb, Vc (urutan bebas, huruf besar/kecil diabaikan). Kolom lain diabaikan, sehingga `Data/classData.csv` diterima apa adanya. Pemisah koma, titik koma, atau tab; desimal koma hanya untuk pemisah titik koma/tab. UTF-8, maksimal 2 MB dan 10.000 baris. Berbeda dengan `load_data` asli (pandas), pembacaan memakai modul `csv` agar tiap baris bisa dilaporkan errornya.
+
+**Alur.** Browser mengirim file sebagai body `text/csv` ke `/predictions/batch/validate` (struktur, pratinjau, error per baris; tidak menyimpan), lalu file yang sama ke `/predictions/batch`. Kesalahan struktur menolak seluruh file; kesalahan nilai hanya menggugurkan barisnya. Prediksi dihitung sekaligus lewat jalur yang sama dengan prediksi tunggal. Indikator progres bersifat per langkah, bukan persentase, karena 7.861 baris selesai dalam ±1 detik.
+
+**Penyimpanan.** Pemilik hanya berasal dari sesi. Guest tidak menulis apa pun. Pengguna login: prediksi tunggal ke `predictions`; batch beserta seluruh barisnya (termasuk yang gagal) dalam satu transaksi. Tetangga tidak disimpan per baris batch. Request yang membawa token CSRF tetapi sesinya sudah mati ditolak 401, bukan diam-diam dianggap guest.
+
+**Ekspor.** CSV dibuat di browser dari hasil yang sedang tampil; teks yang berawalan karakter rumus dinetralkan.
+
+---
 
 ## 4. Desain Database
 
@@ -346,7 +359,10 @@ Migrasi: `0001` (baseline), `0002` (skema aplikasi). Sumber kebenaran: `backend/
 | POST `/auth/logout`, GET `/auth/me` | Akhiri sesi, pengguna saat ini | login | ada |
 | GET `/predictions`, `/predictions/{id}` | Riwayat milik sendiri | login | ada |
 | GET `/models`, `/training-records` | Daftar versi dan training | admin | ada |
-| POST `/predictions` | Prediksi (belum disimpan; penyimpanan untuk user login menyusul) | guest, login | ada |
+| POST `/predictions` | Prediksi tunggal; disimpan bila login | guest, login | ada |
+| POST `/predictions/batch/validate` | Validasi dan pratinjau CSV | guest, login | ada |
+| POST `/predictions/batch` | Prediksi batch; disimpan bila login | guest, login | ada |
+| GET `/predictions/batches`, `/predictions/batches/{id}` | Riwayat batch milik sendiri | login | ada |
 | DELETE `/predictions/{id}` | Hapus riwayat sendiri | login | Tahap 5 |
 | GET `/models/active`, `/models/active/performance` | Info dan metrik model aktif | login | Tahap 6 |
 | POST `/models/{id}/activate`, POST `/training-records` | Aktivasi, training | admin | Tahap 9 |
@@ -386,8 +402,8 @@ Semua halaman wajib punya state kosong/gagal yang jujur (misalnya "Belum ada mod
 | 1 | Fondasi: struktur, Compose, FastAPI, Vite, Tailwind, PostgreSQL, Alembic, versi dipatok | **Selesai** |
 | 2 | Database, authentication, layout | **Selesai** |
 | 3 | Inti ML: adapter, bootstrap, registry, inference, penilaian input, API, halaman Deteksi | **Selesai** (paritas pada seluruh test set) |
-| 4 | Fault Detection: simpan prediksi user login (form dan hasil sudah ada) | Alur input → hasil → tersimpan |
-| 5 | Prediction History + ekspor CSV | Filter, paginasi, isolasi antar user teruji |
+| 4 | Fault Detection: tunggal, batch CSV, penyimpanan, ekspor hasil, skema gangguan | **Selesai** |
+| 5 | Prediction History (filter, paginasi, detail, hapus) + ekspor riwayat | Filter, paginasi, isolasi antar user teruji |
 | 6 | Model Performance + About + ekspor laporan | Angka UI = CSV artefak |
 | 7 | Dataset Explorer | Hash dataset tidak berubah; agregasi teruji |
 | 8 | Dashboard | Semua angka berasal dari DB/artefak |
@@ -398,4 +414,4 @@ Urutan ini membangun mesin registry di Tahap 3 (prasyarat prediksi), sedangkan U
 
 ### Di luar lingkup awal (tidak diminta atau belum didukung repository)
 
-Fitur prediksi batch/upload CSV (tabelnya sudah disiapkan di Tahap 2, belum dijadwalkan), data real-time dari sensor, algoritma selain KNN, upload dataset atau model.
+Data real-time dari sensor, algoritma selain KNN, upload dataset atau model.

@@ -38,8 +38,10 @@ const response: PredictionResult = {
     },
   ],
   warnings: [{ code: "out_of_range", message: "Ia di luar rentang data latih." }],
+  explanation: ["Kalimat penjelasan uji."],
   model: { name: "knn-test", feature_set: "raw", metric: "euclidean" },
   saved: false,
+  id: null,
 };
 
 function mockServer(user: User | null, fail = false) {
@@ -88,7 +90,7 @@ async function openAndFill(values: string[]) {
       </ApiStatusProvider>
     </MemoryRouter>,
   );
-  await screen.findByText(/Hasil (tidak|belum) disimpan/);
+  await screen.findByText(/Hasil (tidak|otomatis) ?disimpan/);
   ["Ia", "Ib", "Ic", "Va", "Vb", "Vc"].forEach((label, i) => {
     fireEvent.change(screen.getByLabelText(label), { target: { value: values[i] } });
   });
@@ -128,6 +130,9 @@ describe("halaman Deteksi", () => {
     const values = screen.getByRole("table", { name: "Nilai tetangga" });
     expect(values.textContent).toBe("#Ia11"); // header lalu peringkat 1, Ia=1
     expect(screen.getByText(/bukan probabilitas/)).toBeTruthy();
+    expect(screen.getByText("Kalimat penjelasan uji.")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Skema label: fasa A terhubung ke ground." })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ekspor CSV" })).toBeTruthy();
 
     // Mengubah isian menghapus hasil lama agar tidak tertukar.
     fireEvent.change(screen.getByLabelText("Ia"), { target: { value: "9" } });
