@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     session_idle_minutes: int = Field(60, ge=1)
     session_absolute_hours: int = Field(12, ge=1)
 
+    # Lokasi folder model/ dan Data/ asli, serta artefak hasil training. Kosong = otomatis.
+    ml_root: str = ""
+    artifacts_dir: str = ""
+
     postgres_host: str = "localhost"
     postgres_port: int = 5432
     postgres_db: str

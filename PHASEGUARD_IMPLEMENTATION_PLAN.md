@@ -182,7 +182,7 @@ flowchart LR
 
 - Satu origin (Nginx mem-proxy `/api`), sehingga cookie sederhana dan CORS tidak diperlukan di produksi.
 - Training berjalan di proses `worker` terpisah. Antrean memakai tabel `training_jobs` (`FOR UPDATE SKIP LOCKED`), tanpa Redis/Celery.
-- Service Compose: `db`, `migrate` (sekali jalan), `backend`, `worker`, `frontend`.
+- Service Compose saat ini: `db`, `migrate` dan `model-init` (sekali jalan), `backend`, `frontend`. `worker` menyusul bersama Model Management.
 
 ### 3.2 Teknologi
 
@@ -251,12 +251,14 @@ dist, idx = pipeline[-1].kneighbors(Z, n_neighbors=n)
 
 UI memisahkan dua hal: **suara model** (k milik model) dan **tetangga untuk inspeksi** (n untuk tampilan, tidak memengaruhi prediksi). Tetangga hasil rotasi diberi label "sintetis".
 
-### 3.6 Model registry
+### 3.6 Model registry dan bootstrap (diimplementasikan)
 
-- Repository tidak menyertakan model. Saat instalasi pertama, admin menjalankan job bootstrap dengan konfigurasi default.
-- Tiap versi menyimpan: path, SHA-256, feature set, hyperparameter, versi library, hash dataset, metrik, status.
-- Tepat satu model `active`. Aktivasi manual oleh admin.
-- **Upload file model tidak diizinkan.** `joblib.load` dapat menjalankan kode arbitrer; hanya artefak buatan worker dengan hash cocok yang dimuat.
+- Repository tidak menyertakan model. Service sekali jalan `model-init` (`python -m app.ml.bootstrap`) menjalankan `model/main.py` asli tanpa perubahan bila belum ada model aktif yang cocok, lalu mendaftarkan dan mengaktifkannya. Ini bukan fitur training management.
+- "Cocok" berarti sidik jari (kode `model/`, dataset, versi library) sama dan artefaknya lolos pemeriksaan. Bila berubah, model dilatih ulang.
+- Tiap versi menyimpan: path, SHA-256 model dan data referensi, feature set, hyperparameter terpilih, versi library, hash dataset, metrik dari CSV run, dan kalibrasi peringatan.
+- Tepat satu model aktif. API memuatnya sekali per proses dan memuat ulang hanya bila versi aktif berganti.
+- `StandardScaler` dan KNN tersimpan dalam satu `Pipeline`; urutan fitur dan jumlah sampel dicocokkan saat dimuat.
+- **Upload file model tidak diizinkan.** `joblib.load` dapat menjalankan kode arbitrer; hanya artefak dengan hash cocok yang dimuat, dan backend me-mount volume artefak read-only.
 
 ### 3.7 Autentikasi dan otorisasi (diimplementasikan)
 
@@ -275,7 +277,43 @@ UI memisahkan dua hal: **suara model** (k milik model) dan **tetangga untuk insp
 
 Dependency backend: `get_optional_session` (guest boleh), `require_session`, `require_admin`.
 
----
+### 3.8 Inference dan penilaian keandalan (diimplementasikan)
+
+`POST /api/v1/predictions` menerima `ia, ib, ic, va, vb, vc` (angka JSON, berhingga, |x| ≤ 1.000.000; field lain ditolak). Respons:
+
+| Field | Isi |
+|---|---|
+| `prediction` | label, kode, bit G C B A, keterlibatan ground, fase (dari `config.FAULT_NAMES`) |
+| `input_assessment` | `in_distribution` / `out_of_distribution`, rentang per fitur, outlier standar, jarak terdekat dan ambang |
+| `voting` | k, bobot, komposisi suara (bukan probabilitas kebenaran) |
+| `neighbors` | 5 tetangga: label, jarak, ikut voting atau tidak, sintetis atau asli, nilai |
+| `warnings` | kode dan pesan |
+| `model`, `saved` | model yang dipakai; `saved` selalu `false` pada tahap ini |
+
+Status input dan kelas hasil terpisah; peringatan tidak pernah mengubah kelas.
+
+| Peringatan | Aturan | Asal aturan |
+|---|---|---|
+| `out_of_range` | di luar min/maks data latih | data latih |
+| `extreme_value` | \|z\| > 4 | `clasify.py` asli |
+| `distant_neighbor` | jarak terdekat > persentil 99 jarak leave-one-out data latih (≈0,115) | pilihan desain |
+| `mixed_neighborhood` | 5 tetangga memuat kelas lain | pilihan desain |
+| `augmented_only_class` | kelas tanpa data asli | distribusi kelas run |
+| `low_class_f1` | F1 uji kelas < 0,8 | pilihan desain |
+
+Status `out_of_distribution` ditentukan oleh tiga aturan pertama.
+
+Pengukuran pada data uji (model bootstrap, k=1):
+
+| Kelompok | Semua baris uji (2.881) | Baris asli saja (1.573) |
+|---|---|---|
+| Seluruhnya | akurasi 0,929 | akurasi 0,879 |
+| Tanpa peringatan | 1.087 baris, 0,999 | 1.087 baris, 0,999 |
+| `mixed_neighborhood` | 541 baris, 0,632 | 473 baris, 0,605 |
+| `low_class_f1` | 440 baris, 0,593 | 436 baris, 0,599 |
+| `out_of_distribution` | 22 baris, 0,864 | 10 baris, 0,700 |
+
+Cara membaca: data uji berasal dari sebaran yang sama dengan data latih (lihat M3), jadi angka ini bukan performa lapangan. `low_class_f1` diturunkan dari data uji yang sama sehingga angkanya bukan bukti independen. `augmented_only_class` pada baris asli selalu salah secara konstruksi (data asli tidak punya kelas itu).
 
 ## 4. Desain Database
 
@@ -308,7 +346,7 @@ Migrasi: `0001` (baseline), `0002` (skema aplikasi). Sumber kebenaran: `backend/
 | POST `/auth/logout`, GET `/auth/me` | Akhiri sesi, pengguna saat ini | login | ada |
 | GET `/predictions`, `/predictions/{id}` | Riwayat milik sendiri | login | ada |
 | GET `/models`, `/training-records` | Daftar versi dan training | admin | ada |
-| POST `/predictions` | Prediksi; disimpan hanya bila login | guest, login | Tahap 3–4 |
+| POST `/predictions` | Prediksi (belum disimpan; penyimpanan untuk user login menyusul) | guest, login | ada |
 | DELETE `/predictions/{id}` | Hapus riwayat sendiri | login | Tahap 5 |
 | GET `/models/active`, `/models/active/performance` | Info dan metrik model aktif | login | Tahap 6 |
 | POST `/models/{id}/activate`, POST `/training-records` | Aktivasi, training | admin | Tahap 9 |
@@ -317,7 +355,7 @@ Migrasi: `0001` (baseline), `0002` (skema aplikasi). Sumber kebenaran: `backend/
 | POST `/auth/password`, GET/PATCH `/settings`, `/users` | Pengaturan | login / admin | Tahap 10 |
 | GET `/exports/...` | Ekspor CSV/PNG | login | Tahap 5–6 |
 
-Aturan input prediksi: keenam nilai wajib dan berhingga (tolak NaN/inf). Peringatan mengikuti `clasify.py`: |z| > 4, dan label LLL/LLLG.
+Aturan input dan peringatan: lihat 3.8.
 
 ---
 
@@ -347,8 +385,8 @@ Semua halaman wajib punya state kosong/gagal yang jujur (misalnya "Belum ada mod
 | 0 | Audit dan perencanaan | **Selesai** |
 | 1 | Fondasi: struktur, Compose, FastAPI, Vite, Tailwind, PostgreSQL, Alembic, versi dipatok | **Selesai** |
 | 2 | Database, authentication, layout | **Selesai** |
-| 3 | Inti ML: adapter, worker bootstrap, registry, inference, tetangga | Test paritas: prediksi API = pipeline asli pada seluruh test set |
-| 4 | Fault Detection | Alur input → hasil → tersimpan |
+| 3 | Inti ML: adapter, bootstrap, registry, inference, penilaian input, API, halaman Deteksi | **Selesai** (paritas pada seluruh test set) |
+| 4 | Fault Detection: simpan prediksi user login (form dan hasil sudah ada) | Alur input → hasil → tersimpan |
 | 5 | Prediction History + ekspor CSV | Filter, paginasi, isolasi antar user teruji |
 | 6 | Model Performance + About + ekspor laporan | Angka UI = CSV artefak |
 | 7 | Dataset Explorer | Hash dataset tidak berubah; agregasi teruji |

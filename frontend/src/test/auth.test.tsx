@@ -60,7 +60,7 @@ describe("authentication", () => {
   it("guest dapat membuka Deteksi tanpa login", async () => {
     mockServer(null);
     renderAt("/detect");
-    expect(await screen.findByText("Anda sedang mengakses sebagai tamu.")).toBeTruthy();
+    expect(await screen.findByText(/mengakses sebagai tamu/)).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Riwayat" })).toBeNull();
   });
 

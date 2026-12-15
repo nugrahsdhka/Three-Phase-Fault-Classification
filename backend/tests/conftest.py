@@ -33,8 +33,8 @@ def app():
 
 @pytest.fixture
 def client(app, request):
-    # Test authentication butuh database; test dasar tidak.
-    if "test_auth" in request.module.__name__:
+    # Test authentication dan inference butuh database; test dasar tidak.
+    if request.module.__name__.endswith(("test_auth", "test_inference")):
         request.getfixturevalue("db")
     # https agar cookie Secure dikirim kembali oleh klien test.
     return TestClient(app, base_url="https://testserver")

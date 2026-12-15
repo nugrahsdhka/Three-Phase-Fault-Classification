@@ -1,6 +1,6 @@
 # PhaseGuard — Progress
 
-Terakhir diperbarui: 14 Desember 2026 · Basis: commit `53062ec`
+Terakhir diperbarui: 15 Desember 2026 · Basis: commit `318da00`
 
 ## Tahap selesai
 
@@ -22,11 +22,16 @@ Terakhir diperbarui: 14 Desember 2026 · Basis: commit `53062ec`
   - [x] Halaman Masuk/Daftar, AuthContext, protected route, logout
   - [x] Test backend, frontend, dan browser
   - [x] Dijalankan di komputer pengguna (localhost:8081): akun masuk, halaman Deteksi dan menu Riwayat tampil (screenshot, 14 Des 2026); akses admin belum diverifikasi di sana
+- [x] **Tahap 3 — Integrasi ML**
+  - [x] Adapter ke `model/` asli, bootstrap model, registry, loader dengan verifikasi hash
+  - [x] Inference, voting, jarak tetangga, penilaian input, peringatan, penjelasan label
+  - [x] `POST /api/v1/predictions` dan halaman Deteksi
+  - [x] Test paritas, backend, frontend, Compose, browser
+  - [x] Dijalankan di komputer pengguna (localhost:8081): prediksi contoh LG (A-G) sebagai tamu sama dengan hasil uji (screenshot, 15 Des 2026); jalur login belum diverifikasi di sana
 
 ## Belum dikerjakan
 
-- [ ] Tahap 3 — Inti ML, worker, registry
-- [ ] Tahap 4 — Fault Detection
+- [ ] Tahap 4 — Menyimpan prediksi user login ke riwayat
 - [ ] Tahap 5 — Prediction History + ekspor
 - [ ] Tahap 6 — Model Performance + About
 - [ ] Tahap 7 — Dataset Explorer
@@ -34,45 +39,44 @@ Terakhir diperbarui: 14 Desember 2026 · Basis: commit `53062ec`
 - [ ] Tahap 9 — Model Management
 - [ ] Tahap 10 — Settings, hardening, E2E
 
-## Perubahan Tahap 2
+## Perubahan Tahap 3
 
 | Path | Isi |
 |---|---|
-| `backend/app/models/`, `alembic/versions/*0002*` | Skema database |
-| `backend/app/authentication/` | Password, sesi, dependency otorisasi, pemeriksaan Origin, rate limit |
-| `backend/app/api/v1/{auth,predictions,models}.py`, `services/`, `schemas/` | Endpoint |
-| `backend/app/cli.py` | `create-admin`, `set-role` |
-| `frontend/src/` | `AuthProvider`, `ProtectedRoute`, `AuthForm`, halaman Deteksi/Riwayat/Model, navigasi |
-| `frontend/nginx.conf` | `Host $http_host`, `X-Forwarded-For` ditimpa |
-| `backend/Dockerfile` | Uvicorn `--proxy-headers` |
-| `docker-compose.yml`, `.env.example` | Variabel sesi (punya nilai default; `.env` lama tetap berlaku) |
+| `backend/app/ml/` | `legacy`, `artifacts`, `train_runner`, `bootstrap`, `inference`, `faults`, `reliability` |
+| `backend/app/schemas/inference.py`, `services/prediction.py`, `api/v1/predictions.py` | Endpoint prediksi |
+| `frontend/src/` | Halaman Deteksi, `components/prediction/`, `utilities/measurement.ts` |
+| `docker-compose.yml`, `backend/Dockerfile` | Build context pindah ke root; service `model-init`; volume `artifacts` |
+| `.dockerignore` (root) | Allowlist isi build backend. `backend/.dockerignore` tidak lagi dipakai |
+| `backend/pyproject.toml`, lockfile | numpy 2.5.3, pandas 3.0.5, scikit-learn 1.9.1, joblib 1.6.0, matplotlib 3.11.2 |
 
-Dependency baru: `argon2-cffi`, `email-validator`. Tidak ada perubahan pada `Data/`, `model/`, `clasify.py`.
+Tidak ada perubahan pada `Data/`, `model/`, `clasify.py`. Tidak ada migrasi database baru.
 
-Yang **belum** berfungsi: prediksi (halaman Deteksi hanya memberi tahu bahwa model belum ada), batch, training, aktivasi.
+Yang **belum** berfungsi: penyimpanan riwayat, prediksi batch, training/aktivasi dari UI.
 
-## Hasil pengujian Tahap 2 (14 Des 2026)
+## Hasil pengujian Tahap 3 (15 Des 2026)
 
 | Pemeriksaan | Hasil |
 |---|---|
-| `pytest` dengan PostgreSQL 16 (auth, sesi, role, kepemilikan, migrasi) | 50 lulus, 1 peringatan deprecation dari TestClient |
+| `pytest` dengan PostgreSQL 16 | 97 lulus, 1 peringatan deprecation dari TestClient |
+| Paritas dengan pipeline asli (2.881 baris uji) dan `clasify.py` | Lulus |
+| Metrik model bootstrap | akurasi 0,9292, F1 macro 0,9230, k=1, euclidean (sama dengan audit) |
 | `ruff check` / `format --check` | Lulus |
-| `alembic check`, downgrade ke `0001` dan `base`, upgrade lagi | Lulus |
-| Upgrade volume database Tahap 1 ke Tahap 2 di Compose | Lulus (`0001` → `0002`) |
-| Frontend `typecheck`, `test` (10), `build`, `npm audit` | Lulus, 0 kerentanan |
-| Chromium lewat Nginx di `http://localhost` | Guest, register, reload, logout, password salah, admin, role, tampilan 375 px: lulus |
-| Cookie di browser | `__Host-`, HttpOnly, Secure, SameSite=Lax; tidak terbaca JavaScript |
-| Origin asing; rate limit dengan `X-Forwarded-For` palsu | 403; tetap 429 |
-| Password di log backend | Tidak ditemukan |
-| Proxy `npm run dev` | Lulus |
+| Frontend `typecheck`, `test` (16), `build`, `npm audit` | Lulus, 0 kerentanan |
+| Compose di atas volume database Tahap 2 | Lulus; `model-init` melatih sekali, `up` berikutnya melewati training |
+| Volume artefak di backend | Read-only |
+| Chromium: guest, login + CSRF, input di luar sebaran, 422, 403, 375 px | Lulus; tidak ada baris baru di `predictions` |
+| Pemuatan model di backend | Sekali untuk beberapa request |
 
 Uji Compose memakai image pengganti lokal (Docker Hub diblokir di lingkungan pengembangan).
+
+Bug yang ditemukan uji browser dan sudah diperbaiki: halaman hasil crash karena frontend membaca kunci nilai tetangga dengan huruf besar. Test backend kini memeriksa kontrak kuncinya.
 
 ## Cara menjalankan
 
 ```bash
 cp .env.example .env        # isi POSTGRES_PASSWORD, mis. dari: openssl rand -hex 32
-docker compose up --build -d --wait
+docker compose up --build -d --wait   # pertama kali: model-init melatih model
 # membuat admin (password ditanyakan):
 docker compose exec backend python -m app.cli create-admin email@anda.com
 # buka http://localhost:8080
@@ -87,6 +91,7 @@ python -m venv .venv && . .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.lock
 export POSTGRES_DB=phaseguard POSTGRES_USER=phaseguard POSTGRES_PASSWORD=... APP_ENV=development
 alembic upgrade head
+python -m app.ml.bootstrap    # latih model sekali; artefak di output/
 uvicorn app.main:create_app --factory --reload
 pytest                       # test database: RUN_DB_TESTS=1 dan POSTGRES_DB berakhiran _test
                              # (database test DIKOSONGKAN setiap test)
@@ -133,6 +138,9 @@ Rincian: bagian 2 di `PHASEGUARD_IMPLEMENTATION_PLAN.md`.
 | K17 | Prediksi guest tidak disimpan (`predictions.user_id` wajib) | Riwayat adalah fitur akun |
 | K18 | Model aktif ditentukan `model_activations`, bukan flag di `model_versions` | Sekaligus menyimpan riwayat aktivasi |
 | K19 | `training_records` sekaligus antrean worker | Satu sumber status |
+| K20 | Model awal dibuat service `model-init` dari `model/main.py` asli | Repository tidak menyertakan model; training management di luar tahap ini |
+| K21 | Ambang peringatan diturunkan dari data latih model aktif; persentil 99 dan F1 0,8 adalah pilihan desain | Bisa diubah di `app/ml/reliability.py` |
+| K22 | Backend tidak menulis `__pycache__` saat meng-import `model/` | Repository asli meng-commit cache tersebut |
 
 ## Keterbatasan authentication
 
@@ -144,9 +152,10 @@ Rincian: bagian 2 di `PHASEGUARD_IMPLEMENTATION_PLAN.md`.
 
 ## Catatan untuk tahap berikutnya
 
-- Tahap 3 butuh `model/` dan `Data/` di container: ubah build context backend ke root atau mount read-only, dan tambahkan service `worker`.
-- `POST /predictions` memakai `get_optional_session`: guest boleh, hasil disimpan hanya bila ada sesi.
-- TanStack Query dan Recharts belum dipasang; ditambahkan saat benar-benar dipakai.
+- Tahap 4: simpan hasil hanya bila ada sesi (`user_id` dari sesi, bukan dari request); tabel `predictions` sudah punya kolom votes, neighbors, warnings.
+- `POST /predictions` belum punya rate limit; perlu sebelum server dibuka ke publik.
+- `worker` belum ada; dibutuhkan saat training dari UI (Tahap 9).
+- TanStack Query dan Recharts belum dipasang.
 - HTTPS belum dikonfigurasi (menunggu keputusan deployment).
 
 ## Pertanyaan terbuka

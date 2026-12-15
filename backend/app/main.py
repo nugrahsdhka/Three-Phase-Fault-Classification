@@ -11,6 +11,8 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.middleware import RequestContextMiddleware
+from app.ml.artifacts import artifacts_root
+from app.ml.inference import ModelProvider
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -27,6 +29,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.rate_limiter = RateLimiter()
+    app.state.model_provider = ModelProvider(artifacts_root(settings))
     register_exception_handlers(app)
     app.include_router(api_v1)
 

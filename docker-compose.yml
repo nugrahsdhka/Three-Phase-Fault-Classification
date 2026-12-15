@@ -33,12 +33,28 @@ services:
 
   migrate:
     image: phaseguard-backend
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     command: ["alembic", "upgrade", "head"]
     environment: *backend-env
     depends_on:
       db:
         condition: service_healthy
+    networks: [data]
+
+  # Sekali jalan: melatih model dari kode asli bila belum ada model yang cocok.
+  model-init:
+    image: phaseguard-backend
+    command: ["python", "-m", "app.ml.bootstrap"]
+    environment: *backend-env
+    volumes:
+      - artifacts:/var/lib/phaseguard/artifacts
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks: [data]
 
   backend:
@@ -48,8 +64,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      migrate:
+      model-init:
         condition: service_completed_successfully
+    volumes:
+      # API hanya membaca model.
+      - artifacts:/var/lib/phaseguard/artifacts:ro
     healthcheck:
       test:
         - CMD
@@ -80,6 +99,7 @@ services:
 
 volumes:
   pgdata:
+  artifacts:
 
 networks:
   # db hanya terjangkau dari backend dan migrate, tidak dari frontend.

@@ -1,17 +1,30 @@
-"""Baca riwayat prediksi. Pembuatan prediksi menyusul pada tahap ML."""
+"""Prediksi tunggal (guest boleh) dan riwayat milik pengguna login."""
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
-from app.authentication.dependencies import require_session
+from app.authentication.dependencies import get_optional_session, require_session
 from app.database.session import get_db
 from app.models import UserSession
+from app.schemas.inference import PredictionRequest, PredictionResponse
 from app.schemas.prediction import PredictionOut, PredictionPage
-from app.services import history
+from app.services import history, prediction
 
 router = APIRouter(prefix="/predictions", tags=["predictions"])
+
+
+@router.post("", response_model=PredictionResponse)
+def predict(
+    body: PredictionRequest,
+    request: Request,
+    # Guest boleh. Untuk pengguna login, dependency ini tetap mewajibkan token CSRF.
+    _session: UserSession | None = Depends(get_optional_session),
+    db: Session = Depends(get_db),
+) -> PredictionResponse:
+    """Klasifikasikan satu sampel. Hasil belum disimpan ke riwayat."""
+    return prediction.predict(db, request.app.state.model_provider, body)
 
 
 @router.get("", response_model=PredictionPage)

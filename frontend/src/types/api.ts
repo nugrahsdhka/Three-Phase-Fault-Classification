@@ -56,3 +56,42 @@ export interface ModelVersion {
   is_active: boolean;
   created_at: string;
 }
+
+export type FeatureName = "Ia" | "Ib" | "Ic" | "Va" | "Vb" | "Vc";
+export type MeasurementKey = Lowercase<FeatureName>;
+export type Measurements = Record<MeasurementKey, number>;
+
+export interface PredictionResult {
+  prediction: {
+    label: string;
+    code: string;
+    bits: Record<"G" | "C" | "B" | "A", number>;
+    ground_involved: boolean;
+    phases: string[];
+  };
+  input: Measurements;
+  input_assessment: {
+    status: "in_distribution" | "out_of_distribution";
+    ranges: { feature: FeatureName; value: number; min: number; max: number; within: boolean }[];
+    standardized_outliers: { feature: string; z: number }[];
+    nearest_distance: number;
+    distance_threshold: number;
+    distance_exceeded: boolean;
+  };
+  voting: {
+    k: number;
+    weights: string;
+    distribution: { label: string; count: number; share: number }[];
+  };
+  neighbors: {
+    rank: number;
+    label: string;
+    distance: number;
+    used_in_vote: boolean;
+    synthetic: boolean;
+    values: Measurements;
+  }[];
+  warnings: { code: string; message: string }[];
+  model: { name: string; feature_set: string; metric: string };
+  saved: boolean;
+}

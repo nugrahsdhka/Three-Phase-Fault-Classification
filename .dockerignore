@@ -1,0 +1,10 @@
+# Build context backend adalah root repository; hanya yang dibutuhkan yang dikirim.
+*
+!backend/requirements.lock
+!backend/alembic.ini
+!backend/alembic
+!backend/app
+!model/*.py
+!Data/classData.csv
+**/__pycache__
+**/*.pyc
